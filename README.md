@@ -113,6 +113,17 @@ only, so generating it there and copying the result across is a legitimate short
 With assets staged correctly, boot reports `"compiled": 0` — **no AOT rebuild**. Getting this
 wrong is how you lose 40 minutes.
 
+**A trap worth knowing before you trust that cache.** In the recipe launcher we used, the
+prepared-state fingerprint embedded a variable that the *same script* resolved roughly 90 lines
+**after** it compared the fingerprint. The marker was therefore written with a populated value
+while every check compared an empty one, so the two strings could never match: the full AOT
+census re-ran on **every** boot, including restarts where nothing had changed. The symptom is
+unmistakable once you know it — a marker file that exists and looks current, plus a 10-20 minute
+`aot-needs` enumeration on every single start. Fix is to resolve that variable before the first
+fingerprint comparison (submitted upstream as a PR against the recipe). If your boots never get
+fast despite a warm cache, check for a field in the fingerprint that is mutated later in the
+script's own execution.
+
 ### 4. Configure and launch
 
 Copy `config/micachi1214.env.example` to `config/micachi1214.env`, fill in the placeholders, and:
@@ -165,10 +176,16 @@ Ordered by how much pain each caused.
    the engine will accept. We run with `FLOOR_GIB=0.05`, `FLOOR_HARD_GIB=0.01`,
    `TF_DSV41_BOOT_MEASURED=0` and let the engine allocate.
 
-7. **Vision is engine-dependent.** One lineage needs a separate Python ViT sidecar container
-   (CUDA vision was Metal-only at that revision); the other serves images **natively** via
-   `TF_DSV41_IMAGES=native` + `TF_DSV41_BIAS_VL=/model`, because `bias_vl` ships inside
-   `native.safetensors`. Check which you have before planning containers.
+7. **Vision is engine-dependent, and we run it off.** One lineage needs a separate Python ViT
+   sidecar container (CUDA vision was Metal-only at that revision); the other serves images
+   **natively** via `TF_DSV41_IMAGES=native` + `TF_DSV41_BIAS_VL=1`, because `bias_vl` ships
+   inside `native.safetensors`. `TF_DSV41_BIAS_VL` is a **boolean**, not a path — an earlier
+   revision of this kit documented it as `/model`, which is wrong. `TF_DSV41_IMAGES` accepts
+   exactly `native` or `0`; anything else raises `error.InvalidEnvironment`. We run `0`: the
+   sidecar was slow and its caching unreliable, so images route through a separate vision model
+   behind a proxy. Stopping the sidecar container is not sufficient — the engine keeps the image
+   path compiled in unless the flags change too, and the asset census still enumerates image
+   variants.
 
 ---
 
