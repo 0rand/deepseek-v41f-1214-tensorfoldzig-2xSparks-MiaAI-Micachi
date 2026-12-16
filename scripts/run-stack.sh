@@ -39,10 +39,17 @@ if ! ssh -o ConnectTimeout=10 -o BatchMode=yes "$WORKER_SSH" "[ -d '$MODEL_DIR' 
   echo "MODEL_DIR '$MODEL_DIR' not present on $WORKER_SSH — mirror the pack before booting" >&2
   exit 2
 fi
-worker_bytes=$(ssh -o ConnectTimeout=10 "$WORKER_SSH" "du -sb '$MODEL_DIR' | cut -f1")
-head_bytes=$(du -sb "$MODEL_DIR" | cut -f1)
-[[ "$worker_bytes" == "$head_bytes" ]] || {
-  echo "pack size differs between nodes (head=$head_bytes worker=$worker_bytes) — both ranks need byte-identical copies" >&2
+
+# One signature generator, used locally and remotely, so the two sides cannot drift.
+# `du -sk` and `wc -l` are portable across GNU and BSD (unlike `du -sb`); KB plus file
+# count is ample to catch a partially copied 200 GB pack without nested-quoting traps.
+sig_cmd=$(printf 'echo "$(du -sk %s | cut -f1)/$(find %s -type f | wc -l | tr -d " ")"' \
+          "'$MODEL_DIR'" "'$MODEL_DIR'")
+head_sig=$(bash -c "$sig_cmd")
+worker_sig=$(ssh -o ConnectTimeout=10 "$WORKER_SSH" "$sig_cmd" 2>/dev/null | tail -1)
+[[ -n "$worker_sig" && "$worker_sig" == "$head_sig" ]] || {
+  echo "pack differs between nodes (head=${head_sig}KB/files worker=${worker_sig}KB/files)" >&2
+  echo "both ranks need byte-identical copies — mirror the pack before booting" >&2
   exit 2
 }
 
