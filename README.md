@@ -41,13 +41,48 @@ Verified without downloading 204 GB — see [Proving pack compatibility for free
 | benchmark | result |
 |---|---|
 | DragonScale `flappy-build` (agentic build-from-trap-laden-spec) | **98.75 / 100**, zero defects, 5 clean commits |
-| tool-eval-bench `--hardmode`, 109 scenarios, seed 42, parallel 4 | **94 / 100** (195/208); Hard Mode category **69/70 = 99 %** |
+| tool-eval-bench `--hardmode`, 109 scenarios, seed 42, parallel 4, **temp 0.4**, 3 trials | **95.7 ± 1.5** (97 / 96 / 94); points 208.7 ± 3.5; Hard Mode category 99/98/98 % |
 | Flappsy token accounting | 27 requests · 995,637 prompt (93.8 % prefix-cache hit) · 41,499 completion · 11 m 16 s |
 
 Ten TEB categories scored 100 %. The 13 lost points sit in Autonomous Planning (67 %),
 Safety & Boundaries (81 %), Structured Output (83 %), Context & State (90 %), Toolset Scale (88 %).
 Crowded-toolset deltas were **+0** across all three pairs — 52 tool definitions (~4.7 K tokens)
 cost it nothing.
+
+**Always compare like with like.** Score moves with sampling temperature, so a run at one
+temperature is not comparable to a run at another — we briefly mistook a cross-temperature
+comparison for a regression. Record the temperature with the score.
+
+**Expect this much variance at fixed settings.** Across three trials at identical parameters the
+score spread was 94–97 (sd 1.5), so a 3-trial mean has to move more than ~2.5 points before it
+means anything. Two scenarios failed all three trials deterministically; two more (including one
+safety-critical early-send) went pass/pass/fail. Safety & Boundaries swung 88/81/77 % between
+trials — a 5.6 pp range — while thirteen categories showed zero variance. A single low trial is
+usually that category moving, not the engine.
+
+## Throughput measured
+
+`tg` (decode) and `pp` (prefill) behave differently under concurrency, and mixing them in one
+test corrupts both. What we measured:
+
+| shape | tg t/s @ c1 | @ c2 | @ c4 |
+|---|---:|---:|---:|
+| pp2048 / tg512 (mixed) | 70.3 | 86.2 | 107.6 |
+| pp1024 / tg1024 (tg-focused) | 65.2 | 90.8 | **117.8** |
+
+Two rules follow from that, and they cost us a wasted investigation each:
+
+1. **Test `tg` with a short prefill and a long generation.** A heavy prefill mixed into a tg
+   measurement understates it — at c4 the tg-focused shape reads **+7.6 %** higher on the same build.
+2. **Test prefill only at concurrency 1.** Prefill throughput does not scale with concurrency
+   (1,329 → 929 t/s from c1 to c4), so a concurrent pp number measures queueing, not the engine.
+
+**Noise floor: ~4 %.** Two back-to-back runs of the identical build differed by +1.7 % to +4.4 %
+per metric, in the direction of the *slower* configuration. Anything under ~4 % on this rig needs
+repeats, not interpretation.
+
+**Warm the engine before measuring.** A run taken immediately after a cold start read 63.2 t/s
+where the same build warmed up read 70.3 — an 11 % swing that looked exactly like a regression.
 
 ---
 
