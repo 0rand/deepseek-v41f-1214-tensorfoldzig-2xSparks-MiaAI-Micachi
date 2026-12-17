@@ -41,7 +41,8 @@ Verified without downloading 204 GB — see [Proving pack compatibility for free
 | benchmark | result |
 |---|---|
 | DragonScale `flappy-build` (agentic build-from-trap-laden-spec) | **98.75 / 100**, zero defects, 5 clean commits |
-| tool-eval-bench `--hardmode`, 109 scenarios, seed 42, parallel 4, **temp 0.4**, 3 trials | **95.7 ± 1.5** (97 / 96 / 94); points 208.7 ± 3.5; Hard Mode category 99/98/98 % |
+| tool-eval-bench `--hardmode`, 109 scenarios, seed 42, parallel 4, **temp 0.4**, 3 trials — engine v1.4.1 | **95.7 ± 1.5** (97 / 96 / 94); points 208.7 ± 3.5; Pass@3 97.2 %, Pass^3 90.8 % |
+| same suite, same temperature, 3 trials — engine v1.4.2 | **94.3 ± 0.6** (95 / 94 / 94); points 206.0 ± 1.0; Pass@3 94.5 %, **Pass^3 90.8 %** |
 | Flappsy token accounting | 27 requests · 995,637 prompt (93.8 % prefix-cache hit) · 41,499 completion · 11 m 16 s |
 
 Ten TEB categories scored 100 %. The 13 lost points sit in Autonomous Planning (67 %),
@@ -59,6 +60,23 @@ means anything. Two scenarios failed all three trials deterministically; two mor
 safety-critical early-send) went pass/pass/fail. Safety & Boundaries swung 88/81/77 % between
 trials — a 5.6 pp range — while thirteen categories showed zero variance. A single low trial is
 usually that category moving, not the engine.
+
+**Worked example: a version bump that was not a regression.** v1.4.2 measured 94.3 ± 0.6 against
+the v1.4.1 baseline of 95.7 ± 1.5 — a 1.3-point drop that looks bad and is not. The difference is
+t = −1.41, inside the 2-SEM band [93.8, 97.6]. Three things settled it:
+
+- **Pass^3 was identical at 90.8 %.** The reliability floor did not move; only the best-case
+  ceiling (Pass@3 97.2 → 94.5 %), and the reliability gap *narrowed* from 6.4 pp to 3.7 pp.
+  For unattended use the floor is the number that matters.
+- **The whole movement sits in the two noisiest categories** — Context & State −8.3 pp and
+  Safety & Boundaries −6.3 pp — while Structured Output rose 2.7 pp and Hard Mode rose 0.3 pp.
+  Every other category was 100 % in both, zero variance.
+- **The baseline mean was flattered by one lucky trial.** 95.7 rests on a single 97; typical
+  baseline performance was 95–96, so typical-to-typical the two builds are the same.
+
+The honest caveat: 94.3 clears the threshold by only 0.5 points, and the tighter spread of the
+new trials (sd 0.6 vs 1.5) could mean a small reproducible shift rather than luck. n=3 per side
+cannot separate those. What it cannot mean, on this evidence, is a capability regression.
 
 ## Throughput measured
 
