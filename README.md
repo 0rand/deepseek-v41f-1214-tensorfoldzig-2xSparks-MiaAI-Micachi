@@ -1,5 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 · TensorFold · 2× DGX Spark (GB10) · Mia engine + micachi pack
 
+Test report for the current build: [TEST-REPORT-v145.md](TEST-REPORT-v145.md)
+
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
 NVIDIA DGX Spark units (GB10, 128 GB unified memory each) at `TP=2` over RoCE.
 
@@ -279,7 +281,11 @@ Ordered by how much pain each caused.
 7. **Vision flags, and what "native" means here.** `TF_DSV41_IMAGES` accepts exactly `native`
    or `0`; anything else raises `error.InvalidEnvironment`. `TF_DSV41_BIAS_VL` is a **boolean**,
    not a path — an earlier revision of this kit documented it as `/model`, which is wrong;
-   `bias_vl` ships inside the pack's `native.safetensors`. On this engine lineage "native
+   `bias_vl` ships inside the pack's `native.safetensors`. And note the shell-side names:
+   in `scripts/local.sh` you set **`IMAGES_MODE` / `BIAS_VL`**, which the launcher forwards
+   to the `TF_DSV41_IMAGES` / `TF_DSV41_BIAS_VL` container vars — writing the `TF_…` names
+   directly into `local.sh` is **silently ignored** (see
+   [TEST-REPORT-v145.md §3](TEST-REPORT-v145.md)). On this engine lineage "native
    vision on CUDA" is delivered by a Python sidecar bridge plus engine patches, not an
    in-engine vision tower — see [Vision measured](#vision-measured); we run it **on** and
    recommend it. Stopping the sidecar container is not sufficient to disable vision — the
