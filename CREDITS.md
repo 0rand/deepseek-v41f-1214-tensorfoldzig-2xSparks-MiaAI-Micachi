@@ -49,8 +49,8 @@ multi-turn prefix caching work in practice (shared-feedback handling, image prom
 multi-slot session caching), which is where the 93.8 % prefix-cache hit rate in our agentic
 benchmark comes from.
 
-Her stack also demonstrates the CUDA vision sidecar approach used where native vision is not yet
-available on CUDA.
+Her stack also demonstrates the CUDA vision sidecar bridge — which, on this model, *is* the
+native vision path on CUDA (see the Vision section in README.md; we measured it and run it on).
 
 ## micachi — the quantization we serve
 

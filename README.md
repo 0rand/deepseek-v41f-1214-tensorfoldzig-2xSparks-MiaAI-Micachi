@@ -104,6 +104,53 @@ where the same build warmed up read 70.3 — an 11 % swing that looked exactly l
 
 ---
 
+## Vision measured
+
+**Native vision works on this stack and is the recommended default.** The previous
+vision-off posture in this kit rested on a false premise; the measurements below replace it.
+
+**Correctness (measured).** The gate `tools/vision_order.py` passes **22/22** — single-image
+6/6, mixed 8/8, similar-image 8/8, repeated_first 0 — matching upstream's reported result.
+Against a proxy path that routes images to a separate vision model, native answered **10/10**
+on real images where the proxy also answered 10/10: objective correctness ties. (Caveat on
+scope: that is one operator's 10-image set, not a broad eval.)
+
+**Latency (measured).** Native was **2–4× faster on every case**, median **1.35 s vs 3.15 s**
+for the proxy detour. The proxy pays a second model round-trip on every turn that carries an
+image; native does not.
+
+**Cache-past-image behaviour (measured, not assumed).** With an image in the conversation
+history we observed **98.4 % prefix-cache hits**, read from per-request `cached_tokens` and a
+prefix-hit counter. A newly added image costs exactly one re-prefill of its own span
+(~200 tokens, ~0.2 s) on the next turn, after which the cache passes through it. The
+reference figure for the same workload without images is 93.8 %, so the image span is not
+a cache cliff.
+
+**Cost, stated honestly.** The first vision-on boot pays a ~1154 s asset census plus ~518 s
+engine load — ~1694 s (~28 min) total. Subsequent warm loads are ~330 s. Vision adds only
+~3–4 minutes of census over a vision-off boot. The prepared-state fingerprint contains vision
+fields, so flipping `VISION` legitimately invalidates the marker once and re-pays the census.
+
+**When to stay on a proxy.** Two cases, both observed: dense handwriting and multi-line math
+transcription — the proxy model transcribed a whiteboard derivation that native described only
+at scene level. And rigs with no worker headroom: the sidecar needs ~2 GiB total, which is why
+`VISION_ON_WORKER=1` moves it off the head node.
+
+**A real caveat we found.** The vision sidecar counts every engine health *ping* as
+`outcome="internal"` in its request counter, so that counter climbs steadily on a perfectly
+healthy sidecar (we saw 165 "internal" = 165 pings, 0 real failures). Do not alert on that
+counter as written. It is a two-line bug in `tools/vision/vision_encoder.py`: the ping path
+`continue`s inside a `try` whose `finally` records the pre-set outcome.
+
+**The historical note, corrected.** There was **no CUDA vision regression**. The 1214 recipe
+re-pinned its engine on 2026-12-15 from a fork that carried a native in-engine CUDA vision
+tower to upstream, which does not — and vision was rebuilt in that same release as a Python
+sidecar bridge plus engine patches. "Native vision on CUDA" for this model *means* the
+sidecar path. It works; the earlier "waiting for upstream to fix CUDA vision" framing was
+waiting for something that had already shipped in a different shape.
+
+---
+
 ## Prerequisites
 
 - 2× NVIDIA DGX Spark (GB10, 128 GB), aarch64
@@ -229,16 +276,15 @@ Ordered by how much pain each caused.
    the engine will accept. We run with `FLOOR_GIB=0.05`, `FLOOR_HARD_GIB=0.01`,
    `TF_DSV41_BOOT_MEASURED=0` and let the engine allocate.
 
-7. **Vision is engine-dependent, and we run it off.** One lineage needs a separate Python ViT
-   sidecar container (CUDA vision was Metal-only at that revision); the other serves images
-   **natively** via `TF_DSV41_IMAGES=native` + `TF_DSV41_BIAS_VL=1`, because `bias_vl` ships
-   inside `native.safetensors`. `TF_DSV41_BIAS_VL` is a **boolean**, not a path — an earlier
-   revision of this kit documented it as `/model`, which is wrong. `TF_DSV41_IMAGES` accepts
-   exactly `native` or `0`; anything else raises `error.InvalidEnvironment`. We run `0`: the
-   sidecar was slow and its caching unreliable, so images route through a separate vision model
-   behind a proxy. Stopping the sidecar container is not sufficient — the engine keeps the image
-   path compiled in unless the flags change too, and the asset census still enumerates image
-   variants.
+7. **Vision flags, and what "native" means here.** `TF_DSV41_IMAGES` accepts exactly `native`
+   or `0`; anything else raises `error.InvalidEnvironment`. `TF_DSV41_BIAS_VL` is a **boolean**,
+   not a path — an earlier revision of this kit documented it as `/model`, which is wrong;
+   `bias_vl` ships inside the pack's `native.safetensors`. On this engine lineage "native
+   vision on CUDA" is delivered by a Python sidecar bridge plus engine patches, not an
+   in-engine vision tower — see [Vision measured](#vision-measured); we run it **on** and
+   recommend it. Stopping the sidecar container is not sufficient to disable vision — the
+   engine keeps the image path compiled in unless the flags change too, and the asset census
+   still enumerates image variants.
 
 ---
 
