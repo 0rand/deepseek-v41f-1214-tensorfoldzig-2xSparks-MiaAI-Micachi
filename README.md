@@ -1,6 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 · TensorFold · 2× DGX Spark (GB10) · Mia engine + micachi pack
 
-Test report for the current build: [TEST-REPORT-v145.md](TEST-REPORT-v145.md)
+Test report for the current build: [TEST-REPORT-v146.md](TEST-REPORT-v146.md)
+(previous build: [TEST-REPORT-v145.md](TEST-REPORT-v145.md))
 
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
 NVIDIA DGX Spark units (GB10, 128 GB unified memory each) at `TP=2` over RoCE.
@@ -11,7 +12,7 @@ two engine lineages — written down so you don't have to repeat it.
 
 ## Where the engine actually lives
 
-This repository is the write-up: **8 files** — config example, launcher, measurements, test
+This repository is the write-up: **9 files** — config example, launcher, measurements, test
 report. It deliberately contains **no engine source and no patches**.
 
 The engine is the fork:
@@ -19,12 +20,12 @@ The engine is the fork:
 > **[0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand)** — branch `main-0rand`
 
 That is the recipe you clone to run: 279 files, including `zig/patches-upstream/` (upstream
-`0001`–`0110` plus our telemetry layer `9001`–`9005`), `scripts/`, `tools/` and the launcher.
+`0001`–`0110` plus our telemetry layer `9001`–`9006`), `scripts/`, `tools/` and the launcher.
 It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
 with our patches and measurements layered on top.
 
-The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-d880c8eff2ba`,
-built from that fork at commit `32a8be9` (recipe v1.4.5, engine pin `83b5b7f1`).
+The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-e46d37dc61ab`,
+built from that fork at commit `e1bcaff` (recipe v1.4.6, engine pin `83b5b7f1`).
 
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
 launcher that expects that image to exist. Clone the fork first, follow its Quick Start, then
@@ -159,11 +160,14 @@ transcription — the proxy model transcribed a whiteboard derivation that nativ
 at scene level. And rigs with no worker headroom: the sidecar needs ~2 GiB total, which is why
 `VISION_ON_WORKER=1` moves it off the head node.
 
-**A real caveat we found.** The vision sidecar counts every engine health *ping* as
-`outcome="internal"` in its request counter, so that counter climbs steadily on a perfectly
-healthy sidecar (we saw 165 "internal" = 165 pings, 0 real failures). Do not alert on that
-counter as written. It is a two-line bug in `tools/vision/vision_encoder.py`: the ping path
-`continue`s inside a `try` whose `finally` records the pre-set outcome.
+**A caveat we found, and upstream fixed.** The vision sidecar used to count every engine
+health *ping* as `outcome="internal"` in its request counter, so that counter climbed
+steadily on a perfectly healthy sidecar (we saw 165 "internal" = 165 pings, 0 real
+failures). It was a two-line bug in `tools/vision/vision_encoder.py`: the ping path
+`continue`d inside a `try` whose `finally` recorded the pre-set outcome. **Fixed in v1.4.6**
+— the ping path now returns before the `finally`. Verified live on the v1.4.6 build: one
+real ping frame, counter delta 0. If you are on v1.4.5 or earlier, do not alert on that
+counter as written.
 
 **The historical note, corrected.** There was **no CUDA vision regression**. The 1214 recipe
 re-pinned its engine on 2026-12-15 from a fork that carried a native in-engine CUDA vision
@@ -194,7 +198,7 @@ cd DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks
 cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, MODEL_DIR
 ```
 
-That repo carries `zig/patches-upstream/` (`0001`–`0110` upstream + our `9001`–`9005`),
+That repo carries `zig/patches-upstream/` (`0001`–`0110` upstream + our `9001`–`9006`),
 `scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
 
 **Which step runs where** — the two repos are used together, not interchangeably:
@@ -335,7 +339,7 @@ Ordered by how much pain each caused.
    in `scripts/local.sh` you set **`IMAGES_MODE` / `BIAS_VL`**, which the launcher forwards
    to the `TF_DSV41_IMAGES` / `TF_DSV41_BIAS_VL` container vars — writing the `TF_…` names
    directly into `local.sh` is **silently ignored** (see
-   [TEST-REPORT-v145.md §3](TEST-REPORT-v145.md)). On this engine lineage "native
+   [TEST-REPORT-v146.md](TEST-REPORT-v146.md)). On this engine lineage "native
    vision on CUDA" is delivered by a Python sidecar bridge plus engine patches, not an
    in-engine vision tower — see [Vision measured](#vision-measured); we run it **on** and
    recommend it. Stopping the sidecar container is not sufficient to disable vision — the
