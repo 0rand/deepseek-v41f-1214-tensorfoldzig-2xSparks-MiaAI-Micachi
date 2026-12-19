@@ -184,6 +184,27 @@ waiting for something that had already shipped in a different shape.
 
 ## Setup
 
+### 0. Clone the engine
+
+The engine lives in the fork — patches, `scripts/prepare.sh`, `start.sh`, `tools/`:
+
+```bash
+git clone -b main-0rand https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks.git
+cd DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks
+cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, MODEL_DIR
+```
+
+That repo carries `zig/patches-upstream/` (`0001`–`0110` upstream + our `9001`–`9005`),
+`scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
+
+**Which step runs where** — the two repos are used together, not interchangeably:
+
+| step | run from |
+|---|---|
+| 0 clone, 2 Engram pack, 3 assets | the **fork** |
+| 1 pack download | anywhere |
+| 4 configure + launch | the **kit** (its `run-stack.sh` execs the fork's launcher via `ENGINE_LAUNCHER`) |
+
 ### 1. Get the pack
 
 ```bash
@@ -199,11 +220,19 @@ hf download micachi/DeepSeek-V4.1-Flash-1214-EXL3-2.8bpw \
 
 1214 **updated both Engram shards** relative to 1017. Never reuse 1017 Engram data.
 
+**The fork's `scripts/prepare.sh` does this for you** — it downloads the Engram shards (~189 GiB)
+and packs them, alongside the Docker build and the sm_121 AOT assets:
+
+```bash
+./scripts/prepare.sh     # run from the fork; finished steps are skipped on re-run
+```
+
+If you need to do it by hand, the shards are:
+
 ```bash
 hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
   model-00047-of-00048.safetensors model-00048-of-00048.safetensors \
   model.safetensors.index.json --local-dir ./engram-src
-python scripts/pack_engram.py …   # from your engine lineage's repo
 ```
 
 Each rank needs **its own** shard (`engram-l1-r0of2.bin` on rank 0, `…-r1of2.bin` on rank 1);
