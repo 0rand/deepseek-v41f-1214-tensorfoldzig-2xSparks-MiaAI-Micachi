@@ -1,7 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 · TensorFold · 2× DGX Spark (GB10) · Mia engine + micachi pack
 
-Test report for the current build: [TEST-REPORT-v146.md](TEST-REPORT-v146.md)
-(previous build: [TEST-REPORT-v145.md](TEST-REPORT-v145.md))
+Per-build test reports: v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
+The v1.5.0 build's verification is in [Upgrading to v1.5.0](#upgrading-to-v150).
 
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
 NVIDIA DGX Spark units (GB10, 128 GB unified memory each) at `TP=2` over RoCE.
@@ -20,12 +20,12 @@ The engine is the fork:
 > **[0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand)** — branch `main-0rand`
 
 That is the recipe you clone to run: 279 files, including `zig/patches-upstream/` (upstream
-`0001`–`0110` plus our telemetry layer `9001`–`9006`), `scripts/`, `tools/` and the launcher.
+`0001`–`0113` plus our telemetry layer `9001`–`9006`), `scripts/`, `tools/` and the launcher.
 It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
 with our patches and measurements layered on top.
 
-The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-e46d37dc61ab`,
-built from that fork at commit `e1bcaff` (recipe v1.4.6, engine pin `83b5b7f1`).
+The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-ae0bacb864cb`,
+built from that fork at commit `f0d2045` (recipe v1.5.0, engine pin `83b5b7f1`).
 
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
 launcher that expects that image to exist. Clone the fork first, follow its Quick Start, then
@@ -123,6 +123,11 @@ Two rules follow from that, and they cost us a wasted investigation each:
 per metric, in the direction of the *slower* configuration. Anything under ~4 % on this rig needs
 repeats, not interpretation.
 
+**With the 4M split configuration** (v1.5.0, `KV_SPLIT=1`, 8 slots) the tg-focused shape reads
+**74.6 / 91.0 / 113.2 t/s** at c1 / c2 / c4 (pp256 tg1024), and **133.6 t/s aggregate at c8**
+(pp64 tg2048) — peaks around 180 t/s when all 8 slots decode. That is +5–6 % over the
+replicated 2M baseline above, with double the pool.
+
 **Warm the engine before measuring.** A run taken immediately after a cold start read 63.2 t/s
 where the same build warmed up read 70.3 — an 11 % swing that looked exactly like a regression.
 
@@ -198,7 +203,7 @@ cd DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks
 cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, MODEL_DIR
 ```
 
-That repo carries `zig/patches-upstream/` (`0001`–`0110` upstream + our `9001`–`9006`),
+That repo carries `zig/patches-upstream/` (`0001`–`0113` upstream + our `9001`–`9006`),
 `scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
 
 **Which step runs where** — the two repos are used together, not interchangeably:
@@ -371,6 +376,60 @@ against a 204 GB download.
 Budget **~2 GiB of host RAM per +0.5 M pool tokens per rank** — measured, not derived. Our
 estimate of 0.9 GiB from the KV-pool byte arithmetic alone was wrong because the session/RAM tier
 scales with the pool too. At `POOL_TOKENS=2097152` we land at ~2.7 GiB free per node.
+
+---
+
+## The 4M split configuration (v1.5.0+)
+
+The winning profile is
+[config/micachi1214-4m-split.env.example](config/micachi1214-4m-split.env.example).
+Three changes from the base profile:
+
+| knob | base | 4M split |
+|---|---|---|
+| `POOL_TOKENS` | 2,097,152 | **4,194,304** |
+| `KV_SPLIT` | 0 (replicated) | **1** (split) |
+| `SLOTS` | 4 | **8** |
+| `SERVE_DIP_GIB` | *derived 2.0* | **0.05** |
+| `PF_WS_FLOOR_GIB` | *derived 3.0* | **0.05** |
+| `GRAPH_FLOOR_GIB` | *derived 3.5* | **0.05** |
+
+**Why split matters.** A replicated pool costs 1,790 B/token; a split pool costs 1,060 B/token
+(`kv/split.zig`: each rank sends its owned selected comp rows, one all-gather, bit-equal to
+replicated). So a 4M split pool is **4.14 GiB/rank** — less than the 3.50 GiB/rank the 2M
+replicated pool cost. Double the cache, and free memory.
+
+**The three derived guards are the trap.** `config.sh` computes
+`PF_WS_FLOOR_GIB = max(FLOOR_HARD_GIB, 3.0)` and `GRAPH_FLOOR_GIB = max(3.5, …)`, and
+`SERVE_DIP_GIB` defaults to 2.0 — so a low `FLOOR_HARD_GIB` never reaches them. Left at their
+defaults they refuse a 4M pool outright. Set all three explicitly to 0.05.
+
+**Measured** (image `tensorfold-dsv41:dsv41-mul1-tp2-ae0bacb864cb`): tg 74.6 / 91.0 / 113.2 t/s
+at c1 / c2 / c4; 133.6 t/s aggregate at c8; MemAvailable after boot head 3.25 GiB, worker
+2.51 GiB.
+
+**`KV_SPLIT` changes the AOT needs** (`comp_pages = pages/2 + 2`), so run `prepare.sh` after
+switching to this config.
+
+---
+
+## Upgrading to v1.5.0
+
+v1.5.0 is the release the 4M split profile runs on. What changed from v1.4.6:
+
+- **118 patches** — 112 upstream (`0001`–`0113`, the `0089` gap is real) + our telemetry layer
+  `9001`–`9006`. v1.5.0 adds three upstream patches: `0111` RoCE thread-domain extended verbs
+  inline, `0112` decode L2PF `skip_ix`, `0113` Engram `io_uring` `flushSq` deadline bound.
+- **The env rule tuple moved**: `{124, 75, 45, 54}` → `{125, 76, 45, 56}`. If you carry a patch
+  that asserts the tuple, update it.
+- **262K default `max_tokens`**. `CONTEXT` and `POOL_TOKENS` are unchanged.
+- New tools: `scripts/fleet-doctor.py`, `scripts/weights-integrity.py`, `scripts/hang-capture.sh`,
+  `tools/vision/jpeg_recovery.py`.
+- Merge commit `f0d2045` (parents `e1bcaff` + `b365836`), image
+  `tensorfold-dsv41:dsv41-mul1-tp2-ae0bacb864cb`.
+
+**v1.5.1 exists upstream — we stopped short of it.** Everything works on v1.5.0; wait a few
+days before taking 1.5.1.
 
 ---
 
