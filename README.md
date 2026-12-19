@@ -9,6 +9,27 @@ This is not a fork of anyone's engine. It is the **configuration, launcher and s
 measurements** that survived a long night of testing four different 1214 quantizations against
 two engine lineages — written down so you don't have to repeat it.
 
+## Where the engine actually lives
+
+This repository is the write-up: **8 files** — config example, launcher, measurements, test
+report. It deliberately contains **no engine source and no patches**.
+
+The engine is the fork:
+
+> **[0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand)** — branch `main-0rand`
+
+That is the recipe you clone to run: 279 files, including `zig/patches-upstream/` (upstream
+`0001`–`0110` plus our telemetry layer `9001`–`9005`), `scripts/`, `tools/` and the launcher.
+It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
+with our patches and measurements layered on top.
+
+The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-d880c8eff2ba`,
+built from that fork at commit `32a8be9` (recipe v1.4.5, engine pin `83b5b7f1`).
+
+**If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
+launcher that expects that image to exist. Clone the fork first, follow its Quick Start, then
+come back here for the measured numbers and the gotchas.
+
 ---
 
 ## The headline finding
