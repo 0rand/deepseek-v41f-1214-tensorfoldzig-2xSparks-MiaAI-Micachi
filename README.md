@@ -413,6 +413,12 @@ prefill / 76.99 tok/s decode; MemAvailable after boot head 2.92 GiB, worker 2.95
 **`KV_SPLIT` changes the AOT needs** (`comp_pages = pages/2 + 2`), so run `prepare.sh` after
 switching to this config.
 
+**Spill off.** `SESSION_DISK=0` omits `TF_DSV41_SESSION_DISK`, so the engine opens no NVMe
+session tier and an evicted RAM entry is dropped instead of parked. The RAM tier
+(`SESSION_RAM_MIB=256`) still caches. With an 8M pool the disk tier buys little and fills
+with many states of one conversation — the oldest, the one worth keeping, is trimmed first.
+Same shape as sushi `--prefix-cache-disk 0|off`.
+
 ---
 
 ## Upgrading to v1.5.2
