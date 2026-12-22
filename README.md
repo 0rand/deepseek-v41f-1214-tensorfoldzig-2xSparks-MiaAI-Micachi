@@ -26,6 +26,12 @@ with our patches and measurements layered on top.
 The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-dcb0d15f0d2e`,
 built from that fork at commit `7dda887` (recipe v1.5.2, engine pin `83b5b7f1`).
 
+The **custom SSD spill service** lives on a sibling branch of the same fork:
+[`main-0rand-custom`](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand-custom)
+— v1.5.2 plus patch `9007` (124 patches), mirrored to our Forgejo at
+`canglong/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`. See
+[The custom SSD spill service](#the-custom-ssd-spill-service-patch-9007).
+
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
 launcher that expects that image to exist. Clone the fork first, follow its Quick Start, then
 come back here for the measured numbers and the gotchas.
@@ -418,6 +424,96 @@ session tier and an evicted RAM entry is dropped instead of parked. The RAM tier
 (`SESSION_RAM_MIB=256`) still caches. With an 8M pool the disk tier buys little and fills
 with many states of one conversation — the oldest, the one worth keeping, is trimmed first.
 Same shape as sushi `--prefix-cache-disk 0|off`.
+
+---
+
+## The custom SSD spill service (patch `9007`)
+
+The native session disk tier is write-through-on-eviction with LRU trim. Measured on our
+box before we replaced it: **395 entries, 127.7 GiB charged of a 128 GiB budget, 250 GiB
+written lifetime** — and still a 400k-token session re-prefilled after two hours, because
+the entry you want back is always the oldest and the oldest is what LRU trims first.
+`SESSION_DELTA=1` and `SESSION_DISK_MIN=8192` did not change it: the churn is
+**entry-count driven, not byte driven**.
+
+So we built our own tier on the `main-0rand-custom` branch. The design is Jay Leaton's
+`sessdisk.py` from the GLM/V4.1 Zig stack, ported into the native Zig session store.
+
+**The one idea that matters: mirror, don't evict.** `Store.persist(id)` writes a published
+entry to NVMe *without* leaving RAM and without counting an eviction. A later eviction of an
+already-mirrored entry takes the existing fast path and writes nothing. On top of that:
+highwater pre-park past 70 % of the RAM budget, a `min_free` floor before every write,
+`keep_builds` pruning of stale compat namespaces, and a **clean-shutdown flush** (the
+native tier had `parkAll` but only a test ever called it).
+
+Measured live (image `…tp2-d54d8a739103`, 124 patches):
+
+| | |
+|---|---|
+| persist-on-keep | 1 entry mirrored, `session_evictions_total` **0** — it stayed in RAM |
+| RAM resume | **0.6 s** vs 6.4 s cold prefill (18k tokens) |
+| after a full restart | `reconciled 7 saved conversations from NVMe` |
+| NVMe resume | **0.5 s per turn**, 3 resumes, 96,952,320 bytes loaded, **0 re-writes** |
+
+Sample config: [config/micachi1214-spill-service.env.example](config/micachi1214-spill-service.env.example).
+Full evidence and the paths we did **not** exercise: [TEST-REPORT-spill-9007.md](TEST-REPORT-spill-9007.md).
+
+### How we got to `SESSION_RAM_MIB=2048` — the number that was actually wrong
+
+We spent a day chasing the disk tier before noticing the RAM tier. The complaint was
+concrete: **a 400k-token session, ten minutes old, re-prefilled from zero.** The obvious
+suspect was the spill tier, and we tried its two knobs in turn — `SESSION_DELTA=1` (write
+each turn as a delta on the previous file) and `SESSION_DISK_MIN=8192` (stop parking short
+states). Neither helped. Delta reduces bytes per write; the churn is **entry-count
+driven**, so it changed nothing that mattered.
+
+Then we read the metrics instead of the code, and the picture inverted:
+
+```
+kv_pool_capacity_tokens    8,388,608
+kv_pool_promised_tokens      525,056   ← 6.3 % used — the pool is 94 % EMPTY
+
+session_bounded_bytes    263,750,256   ← 251.5 MiB of a 256 MiB budget — 98 % FULL
+session_ram_entries               21
+session_evictions_total          217
+```
+
+**The 8M KV pool is not the session cache.** The session cache is `SESSION_RAM_MIB` — the
+budget for the bounded snapshots, ~12.5 MiB each. At the stock 256 MiB it holds **~21
+entries**, and a 400k-token conversation is one of them. 217 evictions in one boot is not
+the disk tier misbehaving; it is a 21-slot cache thrashing under any real load, and every
+one of those evictions is a full write to NVMe.
+
+The history explains how we missed it. We grew the pool 2M → 4M → 8M across three releases
+chasing concurrency, and **`SESSION_RAM_MIB` stayed at its 256 MiB default the whole
+time.** The pool grew 4× and the session tier didn't grow at all. That, not the split
+cache, is the regression we were feeling — `KV_SPLIT=1` halved the per-token cost
+(1,790 → 1,060 B/token) and is strictly a win.
+
+So the fix is a reallocation, not a new feature. The pool at 8M was 94 % idle, so we cut it
+to `POOL_TOKENS=6230016` (~6.28 GiB/rank — still more than the session entries' KV pages
+plus the active streams need) and moved the freed memory into the tier:
+
+| | stock | this profile |
+|---|---:|---:|
+| `SESSION_RAM_MIB` | 256 | **2048** |
+| session entries held | ~21 | **~160** |
+| `POOL_TOKENS` | 8,388,608 | **6,230,016** |
+| headroom after boot | ~1.5 GiB | **~5.0 GiB** |
+
+**Both numbers went up.** The tier got 8× bigger *and* the box gained ~3.5 GiB of headroom
+per Spark, because that memory was sitting in a pool nothing was using. Once the tier can
+actually hold your conversations, eviction stops being the normal case — which is also why
+`9007`'s mirror is cheap: a mirrored entry that later gets evicted is touched, not
+rewritten.
+
+**If a session re-prefills on this stack, check `session_bounded_bytes` against
+`SESSION_RAM_MIB` before you touch anything disk-related.** A full RAM tier evicts; an
+empty pool doesn't care.
+
+**The two stacks cannot run at the same time** — same container name, same port, same
+weights, assets and sessions dir. The only isolation is `STATE_DIR`. A swap is
+`./stop.sh` → wait ~60 s (the `AddressInUse` race) → `./start.sh` in the other repo.
 
 ---
 
