@@ -208,6 +208,22 @@ cd DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks
 cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, MODEL_DIR
 ```
 
+**The custom SSD spill service is NOT on `main-0rand`.** It lives only on
+`main-0rand-custom` (v1.5.2 + patch `9007`, 124 patches). If you want the mirror-on-keep
+tier, the shutdown flush and the `SESSION_PERSIST/_HIGHWATER/_MIN_FREE_GIB/_KEEP_BUILDS/
+_SESSION_FLUSH_S/_INFLIGHT_GIB` knobs, clone that branch instead:
+
+```bash
+git clone -b main-0rand-custom https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks.git
+```
+
+`main-0rand` never reads those names — patch `9007` is what adds them to the engine's rule
+table, and the env tuple moves `{125, 76, 45, 56}` → `{126, 78, 48, 56}` with it. So a
+spill-service config on the stock branch is **not equivalent**: the mirror, the highwater
+pass and the shutdown flush simply do not exist there. Use the sample config with the
+matching branch:
+[config/micachi1214-spill-service.env.example](config/micachi1214-spill-service.env.example).
+
 That repo carries `zig/patches-upstream/` (`0001`–`0113` upstream + our `9001`–`9006`),
 `scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
 
