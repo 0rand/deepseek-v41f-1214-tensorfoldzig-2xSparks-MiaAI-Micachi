@@ -135,7 +135,6 @@ session_evictions_total              0
 |---|---|
 | Branch | `main-0rand-custom` |
 | GitHub | `0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` |
-| Forgejo | `canglong/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` (private) |
 | Patch | `zig/patches-upstream/9007-ssd-spill-service-persist-mirror-and-shutdown-flush.patch` |
 | Sample config | `config/micachi1214-spill-service.env.example` |
 

@@ -28,8 +28,7 @@ built from that fork at commit `7dda887` (recipe v1.5.2, engine pin `83b5b7f1`).
 
 The **custom SSD spill service** lives on a sibling branch of the same fork:
 [`main-0rand-custom`](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand-custom)
-— v1.5.2 plus patch `9007` (124 patches), mirrored to our Forgejo at
-`canglong/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`. See
+— v1.5.2 plus patch `9007` (124 patches). See
 [The custom SSD spill service](#the-custom-ssd-spill-service-patch-9007).
 
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
