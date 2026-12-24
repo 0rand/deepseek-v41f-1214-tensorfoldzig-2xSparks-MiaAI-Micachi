@@ -5,7 +5,7 @@ Refrain from using SPLIT_CACHE - possible loss of context, degraded reasoning
 Stable config: 4M cache, no split cache, 1GB in-ram LRU
 
 
-Per-build test reports: **v1.5.2 [TEST-REPORT-v152.md](TEST-REPORT-v152.md)** · v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
+Per-build test reports: **v1.6.1 [TEST-REPORT-v161.md](TEST-REPORT-v161.md)** · v1.5.2 [TEST-REPORT-v152.md](TEST-REPORT-v152.md) · v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
 
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
 NVIDIA DGX Spark units (GB10, 128 GB unified memory each) at `TP=2` over RoCE.
@@ -28,8 +28,11 @@ That is the recipe you clone to run: 279 files, including `zig/patches-upstream/
 It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
 with our patches and measurements layered on top.
 
-The build this document describes is image `tensorfold-dsv41:dsv41-mul1-tp2-dcb0d15f0d2e`,
-built from that fork at commit `7dda887` (recipe v1.5.2, engine pin `83b5b7f1`).
+The **current build** is image `tensorfold-dsv41:dsv41-mul1-tp2-7bc1131d96d3`, built from
+`main-0rand-custom` at merge `2d5d61c` (v1.6.1 + patch `9007`, 141 patches, engine pin
+`83b5b7f1`), live since 2026-12-24 — see [TEST-REPORT-v161.md](TEST-REPORT-v161.md).
+The measured baseline throughout this document is the v1.5.2 build
+`tensorfold-dsv41:dsv41-mul1-tp2-dcb0d15f0d2e` (`main-0rand` at `7dda887`).
 
 The **custom SSD spill service** lives on a sibling branch of the same fork:
 [`main-0rand-custom`](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand-custom)
@@ -559,6 +562,34 @@ v1.5.2 is the release the 8M split profile runs on. What changed from v1.5.0:
 - Merge commit `7dda887` (parents `f77a239` + `f8a3630`), image
   `tensorfold-dsv41:dsv41-mul1-tp2-dcb0d15f0d2e`.
 - Full report: [TEST-REPORT-v152.md](TEST-REPORT-v152.md).
+
+---
+
+## Upgrading to v1.6.1
+
+v1.6.1 is the release the custom spill branch (`main-0rand-custom`) runs on. What changed
+from v1.5.2:
+
+- **141 patches** — 134 upstream (`0001`–`0135`, the `0089` gap is real) + our telemetry/spill
+  layer `9001`–`9007`. v1.6.0 adds `0119`–`0133` (24 community PRs + 4× Spark ports);
+  v1.6.1 adds `0134` CUDA graph capture resilience and `0135` prompt-window prefetch join.
+- **Env rule tuple moved** `{126, 78, 48, 56}` → **`{133, 78, 48, 57}`** (upstream base
+  `{132, 75, 45, 55}`).
+- **New knobs:** `TEMPERATURE`/`TOP_P`/`TOP_K`/`MIN_P`, `TOOL_GRAMMAR`, `PREPARED_ONLY`/
+  `PREPARED_KEY`, `VISION_ADAPTIVE_TOKENS`, `VISION_ON_WORKER=auto` with
+  `VISION_AUTO_MARGIN_GIB=1.0`, `SESSION_DISK=0` RAM-only toggle.
+- **Build:** multi-stage BuildKit `zig/Dockerfile` (cached rebuilds), `safetensors
+  backend="pread"`, parallel rank AOT checks.
+- **Merge commit `2d5d61c`** (parents `44adddd` + `1035d44`), image
+  `tensorfold-dsv41:dsv41-mul1-tp2-7bc1131d96d3` (141/141 patches, 0 rejects; AOT census
+  158,753 prefill / 205,470 image programs; boot 145 s; memory 4.6/4.8 GiB head/worker).
+- **Census gate:** `DRY_RUN=1 ./start.sh` → `Ready:`; no-config-change restart → `Ready:`;
+  fingerprint stable across three evaluations.
+- **Spill tier verified live:** persist-on-keep mirrors to NVMe with
+  `session_evictions_total=0`; entries below `SESSION_DISK_MIN=8192` refused.
+- **Caveat:** `./start.sh restart` hits the known rank-1 `AddressInUse` race (no cooldown
+  in the restart path) — use `stop.sh` → `sleep 60` → `./start.sh`.
+- Full report: [TEST-REPORT-v161.md](TEST-REPORT-v161.md).
 
 ---
 
