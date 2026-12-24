@@ -468,8 +468,9 @@ highwater pre-park past 70 % of the RAM budget, a `min_free` floor before every 
 `keep_builds` pruning of stale compat namespaces, and a **clean-shutdown flush** (the
 native tier had `parkAll` but only a test ever called it).
 
-Measured live (image `…tp2-d54d8a739103`, 124 patches — the v1.5.2 + 9007 build; the branch
-tip has since moved to v1.6.1, 141 patches, new build pending):
+Measured live (image `…tp2-d54d8a739103`, 124 patches — the v1.5.2 + 9007 build; the
+v1.6.1 build `…tp2-7bc1131d96d3` (141 patches) is live since 2026-12-24 — boot 145 s,
+4.6/4.8 GiB head/worker, spill persist-on-keep verified, `session_evictions_total=0`):
 
 | | |
 |---|---|
