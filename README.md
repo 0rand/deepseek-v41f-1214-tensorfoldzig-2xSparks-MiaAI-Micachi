@@ -1,5 +1,10 @@
 # DeepSeek-V4.1-Flash-1214 · TensorFold · 2× DGX Spark (GB10) · Mia engine + micachi pack
 
+## SAFETY WARNING!
+Refrain from using SPLIT_CACHE - possible loss of context, degraded reasoning
+Stable config: 4M cache, no split cache, 1GB in-ram LRU
+
+
 Per-build test reports: **v1.5.2 [TEST-REPORT-v152.md](TEST-REPORT-v152.md)** · v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
 
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
