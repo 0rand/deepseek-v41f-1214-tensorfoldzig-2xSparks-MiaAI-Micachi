@@ -1,5 +1,9 @@
 # Test report — custom SSD spill service (patch `9007`)
 
+> **Branch note (2026-12-24):** the branch tip has since moved to the v1.6.1 merge
+> (`2d5d61c`, 141 patches). This report describes the `44adddd` (v1.5.2 + 9007, 124-patch)
+> build it measured; the numbers below are that build's numbers.
+
 **Stack:** `dsv41-1214-micachi-spill`, branch `main-0rand-custom`, commit `44adddd`
 **Base:** v1.5.2 (`192a23e`, 123 patches) + `9007` = **124 patches**
 **Image:** `tensorfold-dsv41:dsv41-mul1-tp2-d54d8a739103`

@@ -24,7 +24,7 @@ The engine is the fork:
 > **[0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand)** — branch `main-0rand`
 
 That is the recipe you clone to run: 279 files, including `zig/patches-upstream/` (upstream
-`0001`–`0113` plus our telemetry layer `9001`–`9006`), `scripts/`, `tools/` and the launcher.
+`0001`–`0118` plus our telemetry layer `9001`–`9006` = 123 patches), `scripts/`, `tools` and the launcher.
 It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
 with our patches and measurements layered on top.
 
@@ -33,7 +33,7 @@ built from that fork at commit `7dda887` (recipe v1.5.2, engine pin `83b5b7f1`).
 
 The **custom SSD spill service** lives on a sibling branch of the same fork:
 [`main-0rand-custom`](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand-custom)
-— v1.5.2 plus patch `9007` (124 patches). See
+— **v1.6.1 plus patch `9007` (141 patches, merge `2d5d61c`)**. See
 [The custom SSD spill service](#the-custom-ssd-spill-service-patch-9007).
 
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
@@ -213,7 +213,7 @@ cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, 
 ```
 
 **The custom SSD spill service is NOT on `main-0rand`.** It lives only on
-`main-0rand-custom` (v1.5.2 + patch `9007`, 124 patches). If you want the mirror-on-keep
+`main-0rand-custom` (v1.6.1 + patch `9007`, 141 patches). If you want the mirror-on-keep
 tier, the shutdown flush and the `SESSION_PERSIST/_HIGHWATER/_MIN_FREE_GIB/_KEEP_BUILDS/
 _SESSION_FLUSH_S/_INFLIGHT_GIB` knobs, clone that branch instead:
 
@@ -222,13 +222,15 @@ git clone -b main-0rand-custom https://github.com/0rand/DeepSeek-V4.1-Flash-1214
 ```
 
 `main-0rand` never reads those names — patch `9007` is what adds them to the engine's rule
-table, and the env tuple moves `{125, 76, 45, 56}` → `{126, 78, 48, 56}` with it. So a
+table, and the env tuple moves `{125, 76, 45, 56}` → `{126, 78, 48, 56}` with it on v1.5.2
+(and to `{133, 78, 48, 57}` after the v1.6.1 merge). So a
 spill-service config on the stock branch is **not equivalent**: the mirror, the highwater
 pass and the shutdown flush simply do not exist there. Use the sample config with the
 matching branch:
 [config/micachi1214-spill-service.env.example](config/micachi1214-spill-service.env.example).
 
-That repo carries `zig/patches-upstream/` (`0001`–`0113` upstream + our `9001`–`9006`),
+That repo carries `zig/patches-upstream/` (`0001`–`0118` upstream + our `9001`–`9006` = 123 on
+`main-0rand`; `0001`–`0135` + `9001`–`9007` = 141 on `main-0rand-custom`),
 `scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
 
 **Which step runs where** — the two repos are used together, not interchangeably:
@@ -466,7 +468,8 @@ highwater pre-park past 70 % of the RAM budget, a `min_free` floor before every 
 `keep_builds` pruning of stale compat namespaces, and a **clean-shutdown flush** (the
 native tier had `parkAll` but only a test ever called it).
 
-Measured live (image `…tp2-d54d8a739103`, 124 patches):
+Measured live (image `…tp2-d54d8a739103`, 124 patches — the v1.5.2 + 9007 build; the branch
+tip has since moved to v1.6.1, 141 patches, new build pending):
 
 | | |
 |---|---|
