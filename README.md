@@ -5,7 +5,7 @@ Refrain from using SPLIT_CACHE - possible loss of context, degraded reasoning
 Stable config: 4M cache, no split cache, 1GB in-ram LRU
 
 
-Per-build test reports: **v1.6.1 [TEST-REPORT-v161.md](TEST-REPORT-v161.md)** · v1.5.2 [TEST-REPORT-v152.md](TEST-REPORT-v152.md) · v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
+Per-build test reports: **0148 [TEST-REPORT-0148.md](TEST-REPORT-0148.md)** · **v1.6.1 [TEST-REPORT-v161.md](TEST-REPORT-v161.md)** · v1.5.2 [TEST-REPORT-v152.md](TEST-REPORT-v152.md) · v1.4.6 [TEST-REPORT-v146.md](TEST-REPORT-v146.md) · v1.4.5 [TEST-REPORT-v145.md](TEST-REPORT-v145.md).
 
 A **working, measured recipe** for serving `deepseek-ai/DeepSeek-V4.1-Flash-1214` across two
 NVIDIA DGX Spark units (GB10, 128 GB unified memory each) at `TP=2` over RoCE.
@@ -31,7 +31,7 @@ with our patches and measurements layered on top.
 The **current build** is image `tensorfold-dsv41:dsv41-mul1-tp2-b725e65a01c7`, built from
 `main-0rand-custom` at `ce13b9a` (v1.6.1 + patch `9007` + upstream patch `0148`, 142 patches,
 engine pin `83b5b7f1`), live since 2026-12-25 — see
-[TEST-REPORT-0148.md](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/blob/main-0rand-custom/TEST-REPORT-0148.md)
+[TEST-REPORT-0148.md](TEST-REPORT-0148.md)
 and [TEST-REPORT-v161.md](TEST-REPORT-v161.md). Patch `0148` (MiaAI-Lab PR #334 / issue #335)
 fixes `takeDevice` dropping every device-drafted round for `top_k` 1–64; our launcher's default
 `--top-k 20` hit this on every request. Measured live: `top_k=20` prose 33.36 → 30.97 ms/round
@@ -222,7 +222,7 @@ cp scripts/local.sh.example scripts/local.sh   # then edit WORKER, FABRIC_PEER, 
 ```
 
 **The custom SSD spill service is NOT on `main-0rand`.** It lives only on
-`main-0rand-custom` (v1.6.1 + patch `9007`, 141 patches). If you want the mirror-on-keep
+`main-0rand-custom` (v1.6.1 + patch `9007` + patch `0148`, 142 patches). If you want the mirror-on-keep
 tier, the shutdown flush and the `SESSION_PERSIST/_HIGHWATER/_MIN_FREE_GIB/_KEEP_BUILDS/
 _SESSION_FLUSH_S/_INFLIGHT_GIB` knobs, clone that branch instead:
 
@@ -239,7 +239,7 @@ matching branch:
 [config/micachi1214-spill-service.env.example](config/micachi1214-spill-service.env.example).
 
 That repo carries `zig/patches-upstream/` (`0001`–`0118` upstream + our `9001`–`9006` = 123 on
-`main-0rand`; `0001`–`0135` + `9001`–`9007` = 141 on `main-0rand-custom`),
+`main-0rand`; `0001`–`0135` + `0148` + `9001`–`9007` = 142 on `main-0rand-custom`),
 `scripts/prepare.sh`, `start.sh` and `tools/`. This kit repo has none of them.
 
 **Which step runs where** — the two repos are used together, not interchangeably:
@@ -478,7 +478,8 @@ highwater pre-park past 70 % of the RAM budget, a `min_free` floor before every 
 native tier had `parkAll` but only a test ever called it).
 
 Measured live (image `…tp2-d54d8a739103`, 124 patches — the v1.5.2 + 9007 build; the
-v1.6.1 build `…tp2-7bc1131d96d3` (141 patches) is live since 2026-12-24 — boot 145 s,
+v1.6.1 build `…tp2-7bc1131d96d3` (141 patches) was live 2026-12-24, superseded on
+2026-12-25 by `…tp2-b725e65a01c7` (142 patches, +0148) — boot 145 s,
 4.6/4.8 GiB head/worker, spill persist-on-keep verified, `session_evictions_total=0`):
 
 | | |
@@ -596,6 +597,27 @@ from v1.5.2:
 - **Caveat:** `./start.sh restart` hits the known rank-1 `AddressInUse` race (no cooldown
   in the restart path) — use `stop.sh` → `sleep 60` → `./start.sh`.
 - Full report: [TEST-REPORT-v161.md](TEST-REPORT-v161.md).
+
+---
+
+## Patch 0148 — keep device-drafted rounds with `top_k` (2026-12-25)
+
+Upstream [PR #334](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/334) and independent [issue #335](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/issues/335) found a stale condition left behind by patch `0131`: `tryLaunch` started device "full" draft rounds for `top_k` 1–64, but `takeDevice` still required `top_k == 0` (from `0047`). Every such round was dropped and launched a second time. Our `scripts/local.sh` sets `--top-k 20` by default, so every request paid ~10% decode tax.
+
+We took only PR #334's final commit (patch `0148`, 75 lines), not its bundled `SESSION_REWIND` (#316 / `0138`). Pre-image blob hashes matched our tree byte-for-byte (`8ccca80c`, `2181ac5e`); 142/142 patches applied with 0 rejects. Host `test-dsv41-device-host` emitted binary: **361 passed, 1 skipped, 0 failed** (360 before; new regression test OK).
+
+Live fixed-seed A/B (`seed=42`, 600 tokens, thinking off, `top_k=65` unaffected control because our server defaults to `top_k=20`):
+
+| Case | Before (`7bc1131d96d3`) | After (`b725e65a01c7`) | Change |
+| --- | --: | --: | --: |
+| prose `top_k=20` (2 reps) | 33.36 ms/round | 30.97 ms/round | **-7.2%** |
+| prose `top_k=65` control (2 reps) | 29.91 ms/round | 30.76 ms/round | +2.8% (boot variance) |
+| prose `top_k=1` | 34.61 ms/round | 32.01 ms/round | **-7.5%** |
+| prose `top_k=64` | 33.37 ms/round | 30.56 ms/round | **-8.4%** |
+| code `top_k=20` | 36.16 ms/round | 33.68 ms/round | **-6.9%** |
+| code `top_k=65` control | 33.25 ms/round | 34.04 ms/round | +2.4% (boot variance) |
+
+Within-boot penalty ratio `prose_tk20 / prose_tk65`: **1.115 (+11.5%) → 1.007 (+0.7%)**. All 8 fixed-seed reply hashes (`sha=`) identical before/after. Rank-0 shutdown `slot drafts:` counter: `972 ... started, 87491 unused` → `2367 ... started, 0 unused`. Image `b725e65a01c7` live on Cave; rollback = `git checkout 0404ad0` + `prepare.sh` + `stop.sh` → `sleep 60` → `start.sh` (old image retained). Full report, raw data and caveats: [TEST-REPORT-0148.md](TEST-REPORT-0148.md).
 
 ---
 
