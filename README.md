@@ -28,15 +28,21 @@ That is the recipe you clone to run: 279 files, including `zig/patches-upstream/
 It is a fork of [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)
 with our patches and measurements layered on top.
 
-The **current build** is image `tensorfold-dsv41:dsv41-mul1-tp2-7bc1131d96d3`, built from
-`main-0rand-custom` at merge `2d5d61c` (v1.6.1 + patch `9007`, 141 patches, engine pin
-`83b5b7f1`), live since 2026-12-24 — see [TEST-REPORT-v161.md](TEST-REPORT-v161.md).
+The **current build** is image `tensorfold-dsv41:dsv41-mul1-tp2-b725e65a01c7`, built from
+`main-0rand-custom` at `ce13b9a` (v1.6.1 + patch `9007` + upstream patch `0148`, 142 patches,
+engine pin `83b5b7f1`), live since 2026-12-25 — see
+[TEST-REPORT-0148.md](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/blob/main-0rand-custom/TEST-REPORT-0148.md)
+and [TEST-REPORT-v161.md](TEST-REPORT-v161.md). Patch `0148` (MiaAI-Lab PR #334 / issue #335)
+fixes `takeDevice` dropping every device-drafted round for `top_k` 1–64; our launcher's default
+`--top-k 20` hit this on every request. Measured live: `top_k=20` prose 33.36 → 30.97 ms/round
+(-7.2%), code 36.16 → 33.68 (-6.9%), `top_k=65` control unchanged, fixed-seed reply hashes
+identical, shutdown `slot drafts:` unused 87,491 → 0.
 The measured baseline throughout this document is the v1.5.2 build
 `tensorfold-dsv41:dsv41-mul1-tp2-dcb0d15f0d2e` (`main-0rand` at `7dda887`).
 
 The **custom SSD spill service** lives on a sibling branch of the same fork:
 [`main-0rand-custom`](https://github.com/0rand/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/tree/main-0rand-custom)
-— **v1.6.1 plus patch `9007` (141 patches, merge `2d5d61c`)**. See
+— **v1.6.1 plus patch `9007` and `0148` (142 patches, tip `ce13b9a`)**. See
 [The custom SSD spill service](#the-custom-ssd-spill-service-patch-9007).
 
 **If you only read this repo you cannot run anything** — `scripts/run-stack.sh` here is a thin
